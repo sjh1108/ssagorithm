@@ -120,18 +120,35 @@ jobs:
             console.log(newBody);
             console.log('------------------------------------');
 
-            // 5. 변경된 내용으로 PR 본문을 업데이트합니다.
-            //    본문에 변경이 있을 때만 API를 호출합니다.
-            if (newBody !== prBody) {
+            // 5. PR 제목의 "N문제 풀이" 부분을 실제 푼 문제 수로 맞춥니다.
+            //    예: "[12월 3주차] 홍길동 - N문제 풀이" → "[12월 3주차] 홍길동 - 4문제 풀이"
+            //    양식에 맞는 부분이 없으면 제목은 건드리지 않습니다.
+            const prTitle = pullRequest.title || '';
+            const countRegex = /(\d+|N)\s*문제\s*풀이/;
+            let newTitle = prTitle;
+            if (countRegex.test(prTitle)) {
+              newTitle = prTitle.replace(countRegex, `${uniqueProblems.length}문제 풀이`);
+              console.log(`7. PR 제목: "${prTitle}" → "${newTitle}"`);
+            } else {
+              console.log('7. PR 제목에서 "N문제 풀이" 양식을 찾지 못해 제목을 수정하지 않습니다.');
+            }
+
+            // 6. 변경된 내용으로 PR 본문과 제목을 업데이트합니다.
+            //    바뀐 항목이 있을 때만 API를 호출합니다.
+            const update = {};
+            if (newBody !== prBody) update.body = newBody;
+            if (newTitle !== prTitle) update.title = newTitle;
+
+            if (Object.keys(update).length > 0) {
               await github.rest.pulls.update({
                 owner,
                 repo,
                 pull_number: prNumber,
-                body: newBody,
+                ...update,
               });
-              console.log('7. PR 본문 업데이트를 성공적으로 요청했습니다.');
+              console.log(`8. PR 업데이트를 요청했습니다: ${Object.keys(update).join(', ')}`);
             } else {
-              console.log('7. PR 본문에 변경사항이 없어 업데이트를 요청하지 않았습니다.');
+              console.log('8. PR 본문과 제목에 변경사항이 없어 업데이트를 요청하지 않았습니다.');
             }
             console.log('======== 스크립트 실행 종료 ========');
             // ------------------ 스크립트 끝 ------------------

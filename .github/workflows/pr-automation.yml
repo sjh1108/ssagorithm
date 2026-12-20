@@ -121,7 +121,7 @@ jobs:
             console.log(newBody);
             console.log('------------------------------------');
 
-            // 5. PR 제목과 본문 첫 줄의 "N문제 풀이"를 실제 푼 문제 수로, "OOO"를 작성자 이름으로 맞춥니다.
+            // 5. PR 제목과 본문 첫 줄의 "N문제 풀이"를 실제 푼 문제 수로, "OOO"를 작성자 이름으로, 주차를 브랜치 기준으로 맞춥니다.
             //    예: "[12월 3주차] OOO - N문제 풀이" → "[12월 3주차] 홍길동 - 4문제 풀이"
             const solvedText = `${uniqueProblems.length}문제 풀이`;
             const countRegex = /(\d+|N)\s*문제\s*풀이/;
@@ -143,21 +143,30 @@ jobs:
             // 템플릿의 이름 자리(OOO)를 작성자 이름으로 채웁니다. 이미 쓴 이름은 바꾸지 않습니다.
             const fillName = (text) => (authorName ? text.replace(/OOO/g, authorName) : text);
 
+            // 브랜치 이름(feature/week_월_주차_이름)에서 주차를 읽어 "[12월 2주차]" 부분을 맞춥니다.
+            // 예: feature/week_12_02_thdwngjs → "[12월 2주차]"
+            const weekMatch = (pullRequest.head.ref || '').match(/^feature\/week_(\d{1,2})_(\d{1,2})_/);
+            const weekLabel = weekMatch ? `[${parseInt(weekMatch[1], 10)}월 ${parseInt(weekMatch[2], 10)}주차]` : null;
+            console.log(`   브랜치에서 찾은 주차: ${weekLabel || '(없음)'}`);
+            const weekRegex = /\[\s*\d+\s*월\s*\d+\s*주차\s*\]/;
+            const fillWeek = (text) => (weekLabel ? text.replace(weekRegex, weekLabel) : text);
+            const fillAll = (text) => fillWeek(fillName(text));
+
             // 5-1. 템플릿 첫 줄의 제목 헤딩("# [12월 3주차] 홍길동 - N문제 풀이")을 갱신합니다.
             const headingRegex = /^#[ \t]+(\[[^\]\n]*\][^\r\n]*?(?:\d+|N)\s*문제\s*풀이)[ \t]*$/m;
-            newBody = newBody.replace(headingRegex, (line) => fillName(line.replace(countRegex, solvedText)));
+            newBody = newBody.replace(headingRegex, (line) => fillAll(line.replace(countRegex, solvedText)));
             const headingMatch = newBody.match(headingRegex);
             const headingTitle = headingMatch ? headingMatch[1].trim() : null;
 
             // 5-2. 제목을 정합니다.
-            //   - 제목에 "N문제 풀이" 양식이 있으면 숫자(와 이름 자리 OOO)만 바꿉니다.
+            //   - 제목에 "N문제 풀이" 양식이 있으면 숫자·이름 자리(OOO)·주차만 바꿉니다.
             //   - 없으면(예: GitHub 기본 제목 "Feature/week 12 02 ...") 스터디 제출 PR에 한해
             //     본문 첫 줄 헤딩을 제목으로 씁니다. 커밋에서 이름을 찾지 못해 OOO가 남은 헤딩은 쓰지 않습니다.
             const prTitle = pullRequest.title || '';
             const isStudyPr = (pullRequest.head.ref || '').startsWith('feature/week_');
             let newTitle = prTitle;
             if (countRegex.test(prTitle)) {
-              newTitle = fillName(prTitle.replace(countRegex, solvedText));
+              newTitle = fillAll(prTitle.replace(countRegex, solvedText));
             } else if (isStudyPr && headingTitle && !headingTitle.includes('OOO')) {
               newTitle = headingTitle;
             }

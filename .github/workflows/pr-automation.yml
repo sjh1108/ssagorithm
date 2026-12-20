@@ -6,16 +6,17 @@ on:
   pull_request:
     types: [opened, synchronize, reopened]
 
-# 같은 PR에 대한 실행은 항상 1개만 유지합니다.
-# 연속 푸시로 여러 런이 겹치면 오래된 런을 취소해, 가장 마지막 상태가 본문에 남도록 합니다.
-concurrency:
-  group: pr-problem-list-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
-
 # 실행될 작업(Job) 목록
 jobs:
   update-pr-body:
     runs-on: ubuntu-latest
+
+    # 같은 PR에 대한 실행은 항상 1개만 유지합니다.
+    # 연속 푸시로 여러 런이 겹치면 오래된 런을 취소해, 가장 마지막 상태가 본문에 남도록 합니다.
+    # (디스코드 알림 작업까지 취소되지 않도록 워크플로우가 아닌 이 작업에만 겁니다.)
+    concurrency:
+      group: pr-problem-list-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
 
     # GITHUB_TOKEN에 PR 수정(write) 권한을 부여합니다.
     permissions:
@@ -120,18 +121,65 @@ jobs:
             console.log(newBody);
             console.log('------------------------------------');
 
-            // 5. 변경된 내용으로 PR 본문을 업데이트합니다.
-            //    본문에 변경이 있을 때만 API를 호출합니다.
-            if (newBody !== prBody) {
+            // 5. PR 제목의 "N문제 풀이" 부분을 실제 푼 문제 수로 맞춥니다.
+            //    예: "[12월 3주차] 홍길동 - N문제 풀이" → "[12월 3주차] 홍길동 - 4문제 풀이"
+            //    양식에 맞는 부분이 없으면 제목은 건드리지 않습니다.
+            const prTitle = pullRequest.title || '';
+            const countRegex = /(\d+|N)\s*문제\s*풀이/;
+            let newTitle = prTitle;
+            if (countRegex.test(prTitle)) {
+              newTitle = prTitle.replace(countRegex, `${uniqueProblems.length}문제 풀이`);
+              console.log(`7. PR 제목: "${prTitle}" → "${newTitle}"`);
+            } else {
+              console.log('7. PR 제목에서 "N문제 풀이" 양식을 찾지 못해 제목을 수정하지 않습니다.');
+            }
+
+            // 6. 변경된 내용으로 PR 본문과 제목을 업데이트합니다.
+            //    바뀐 항목이 있을 때만 API를 호출합니다.
+            const update = {};
+            if (newBody !== prBody) update.body = newBody;
+            if (newTitle !== prTitle) update.title = newTitle;
+
+            if (Object.keys(update).length > 0) {
               await github.rest.pulls.update({
                 owner,
                 repo,
                 pull_number: prNumber,
-                body: newBody,
+                ...update,
               });
-              console.log('7. PR 본문 업데이트를 성공적으로 요청했습니다.');
+              console.log(`8. PR 업데이트를 요청했습니다: ${Object.keys(update).join(', ')}`);
             } else {
-              console.log('7. PR 본문에 변경사항이 없어 업데이트를 요청하지 않았습니다.');
+              console.log('8. PR 본문과 제목에 변경사항이 없어 업데이트를 요청하지 않았습니다.');
             }
             console.log('======== 스크립트 실행 종료 ========');
             // ------------------ 스크립트 끝 ------------------
+
+  # PR 제목이 실제 문제 수로 갱신된 뒤에 디스코드로 알립니다.
+  notify-discord:
+    needs: update-pr-body
+    # - 스터디 제출용 PR(브랜치 feature/week_*)에만 알림을 보냅니다.
+    # - PR을 처음 열거나 다시 열 때만 보냅니다(푸시마다 보내지 않음).
+    # - always(): 제목 갱신 작업이 실패하거나 취소돼도 알림은 보냅니다.
+    if: >-
+      always() &&
+      (github.event.action == 'opened' || github.event.action == 'reopened') &&
+      startsWith(github.event.pull_request.head.ref, 'feature/week_')
+    runs-on: ubuntu-latest
+
+    permissions:
+      pull-requests: read
+
+    steps:
+      - name: Send Discord Webhook
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_USER: ${{ github.event.pull_request.user.login }}
+        run: |
+          # 이벤트 페이로드의 제목은 PR을 연 순간의 값이라, 갱신된 제목을 API로 다시 조회합니다.
+          PR_TITLE=$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq .title)
+          echo -e "# [$PR_TITLE] \n ## $PR_USER \n" > payload.txt
+          PAYLOAD=$(jq -Rs '{content: .}' < payload.txt)
+          curl -H "Content-Type: application/json" -X POST -d "$PAYLOAD" "$DISCORD_WEBHOOK_URL"

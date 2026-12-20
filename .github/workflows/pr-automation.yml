@@ -121,17 +121,33 @@ jobs:
             console.log(newBody);
             console.log('------------------------------------');
 
-            // 5. PR 제목의 "N문제 풀이" 부분을 실제 푼 문제 수로 맞춥니다.
+            // 5. PR 제목과 본문 첫 줄의 "N문제 풀이"를 실제 푼 문제 수로 맞춥니다.
             //    예: "[12월 3주차] 홍길동 - N문제 풀이" → "[12월 3주차] 홍길동 - 4문제 풀이"
-            //    양식에 맞는 부분이 없으면 제목은 건드리지 않습니다.
-            const prTitle = pullRequest.title || '';
+            const solvedText = `${uniqueProblems.length}문제 풀이`;
             const countRegex = /(\d+|N)\s*문제\s*풀이/;
+
+            // 5-1. 템플릿 첫 줄의 제목 헤딩("# [12월 3주차] 홍길동 - N문제 풀이")을 갱신합니다.
+            const headingRegex = /^#[ \t]+(\[[^\]\n]*\][^\r\n]*?(?:\d+|N)\s*문제\s*풀이)[ \t]*$/m;
+            newBody = newBody.replace(headingRegex, (line) => line.replace(countRegex, solvedText));
+            const headingMatch = newBody.match(headingRegex);
+            const headingTitle = headingMatch ? headingMatch[1].trim() : null;
+
+            // 5-2. 제목을 정합니다.
+            //   - 제목에 "N문제 풀이" 양식이 있으면 숫자만 바꿉니다.
+            //   - 없으면(예: GitHub 기본 제목 "Feature/week 12 02 ...") 스터디 제출 PR에 한해
+            //     본문 첫 줄 헤딩을 제목으로 씁니다. 이름을 채우지 않은 헤딩(OOO)은 쓰지 않습니다.
+            const prTitle = pullRequest.title || '';
+            const isStudyPr = (pullRequest.head.ref || '').startsWith('feature/week_');
             let newTitle = prTitle;
             if (countRegex.test(prTitle)) {
-              newTitle = prTitle.replace(countRegex, `${uniqueProblems.length}문제 풀이`);
+              newTitle = prTitle.replace(countRegex, solvedText);
+            } else if (isStudyPr && headingTitle && !headingTitle.includes('OOO')) {
+              newTitle = headingTitle;
+            }
+            if (newTitle !== prTitle) {
               console.log(`7. PR 제목: "${prTitle}" → "${newTitle}"`);
             } else {
-              console.log('7. PR 제목에서 "N문제 풀이" 양식을 찾지 못해 제목을 수정하지 않습니다.');
+              console.log('7. PR 제목을 바꿀 필요가 없거나, 양식에 맞는 제목/헤딩을 찾지 못했습니다.');
             }
 
             // 6. 변경된 내용으로 PR 본문과 제목을 업데이트합니다.

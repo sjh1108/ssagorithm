@@ -42,7 +42,7 @@ public class Main_1590 {
         System.out.println(minWaitTime == INF ? -1 : minWaitTime);
     }
 
-    // 현재 시각을 기준으로 버스에 탑승 가능한 가장 빠른 시각 반환
+    // 현재 시각을 기준으로 버스에 탑승 가능한 가장 짧은 대기 시간 반환
     // 탑승할 수 없으면 -1 반환
     static int getWaitingTime(int start, int interval, int cnt) {
         int busIdx = curTime <= start ? 0 : (curTime - start + interval - 1) / interval;

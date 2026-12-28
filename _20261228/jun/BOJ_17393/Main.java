@@ -33,7 +33,7 @@ public class Main {
             int right = N - 1;
 
             while (left <= right) {
-                int mid = (left + right) / 2;
+                int mid = left + ((right - left) / 2);
 
                 if (A[i] >= B[mid]) { // 칠할 수 있는 경우
                     left = mid + 1;;
